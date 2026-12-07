@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.exe
+pulsertos_med
+pulsertos_med_qnx8
+.vscode/
+.idea/

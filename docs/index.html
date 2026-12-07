@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PulseRTOS-Med — QNX 8.0 ICU Infusion & Surgical Safety Cockpit</title>
+<style>
+  :root {
+    --bg: #07111a;
+    --panel: #0d1c2b;
+    --border: #1e3b54;
+    --cyan: #2de2e6;
+    --green: #38e59a;
+    --amber: #f9b84a;
+    --red: #ff4d6d;
+    --text: #e6f2fa;
+    --muted: #86a3ba;
+  }
+  * { box-sizing: border-box; font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 18px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; margin-bottom: 14px;
+  }
+  .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; color: var(--cyan); }
+  .brand p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .badge {
+    padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: 13px;
+    border: 1px solid var(--green); color: var(--green); background: rgba(56,229,154,0.1);
+  }
+  .badge.fault { border-color: var(--red); color: var(--red); background: rgba(255,77,109,0.14); }
+  .badge.warn { border-color: var(--amber); color: var(--amber); background: rgba(249,184,74,0.12); }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.8px; }
+  canvas { width: 100%; height: 300px; background: #050c13; border-radius: 8px; border: 1px solid #163046; display: block; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button {
+    cursor: pointer; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px;
+    font-weight: 600; font-size: 13px; background: #13283d; color: var(--text); transition: 0.15s;
+  }
+  button:hover { border-color: var(--cyan); transform: translateY(-1px); }
+  button.danger { border-color: rgba(255,77,109,0.6); color: #ff8ea2; }
+  button.warn { border-color: rgba(249,184,74,0.6); color: #ffd080; }
+  button.primary { background: #103a49; border-color: var(--cyan); color: var(--cyan); }
+  .aps-row { margin-bottom: 12px; }
+  .aps-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .bar-bg { height: 10px; background: #061019; border-radius: 999px; overflow: hidden; border: 1px solid #19364f; }
+  .bar-fill { height: 100%; transition: width 0.2s; }
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
+  .kpi { background: #081522; border: 1px solid #163148; border-radius: 8px; padding: 10px; }
+  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .kpi .val { font-size: 20px; font-weight: 700; margin-top: 3px; color: var(--text); }
+  .log {
+    margin-top: 12px; background: #060e16; border: 1px solid #152e42; border-radius: 8px;
+    padding: 10px; height: 135px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; color: #a7c5db;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>PulseRTOS-Med · QNX 8.0 Neutrino Safety Supervisor</h1>
+    <p>Adaptive Partitioning Scheduler + Dual ICU Infusion Pump &amp; Surgical Robot Torque Interlock (&lt; 1.0 ms Latch)</p>
+  </div>
+  <div id="statusBadge" class="badge">STATUS: NOMINAL · ACTUATORS ARMED</div>
+</header>
+
+<div class="grid">
+  <div class="card">
+    <h2>Real-Time Waveforms (60 FPS SPSC Ring Telemetry)</h2>
+    <canvas id="scope" width="840" height="300"></canvas>
+    <div class="controls">
+      <button class="warn" onclick="toggleFlood()">Inject Rogue UI CPU Flood (92%)</button>
+      <button class="danger" onclick="injectFault('AIR_IN_LINE_LATCH')">Inject Air-in-Line Bubble</button>
+      <button class="danger" onclick="injectFault('OCCLUSION_LATCH')">Inject Occlusion (128 kPa)</button>
+      <button class="danger" onclick="injectFault('TORQUE_OVERLIMIT_LATCH')">Inject Surgical Torque Spike (14.8 Nm)</button>
+      <button class="primary" onclick="clinicianReset()">Clinician 2-Key Reset &amp; Rearm</button>
+    </div>
+    <div id="eventLog" class="log"></div>
+  </div>
+
+  <div class="card">
+    <h2>QNX 8.0 APS Partitions &amp; Hardware Limits</h2>
+    <div class="aps-row">
+      <div class="aps-head"><span>INFUSION_CRIT (Guarantee 40%)</span><span id="pInf">34%</span></div>
+      <div class="bar-bg"><div id="bInf" class="bar-fill" style="width:34%; background:var(--cyan);"></div></div>
+    </div>
+    <div class="aps-row">
+      <div class="aps-head"><span>SURGICAL_TORQUE (Guarantee 35%)</span><span id="pTor">28%</span></div>
+      <div class="bar-bg"><div id="bTor" class="bar-fill" style="width:28%; background:var(--green);"></div></div>
+    </div>
+    <div class="aps-row">
+      <div class="aps-head"><span>VITALS_TELEMETRY (Guarantee 15%)</span><span id="pVit">12%</span></div>
+      <div class="bar-bg"><div id="bVit" class="bar-fill" style="width:12%; background:#7c8cff;"></div></div>
+    </div>
+    <div class="aps-row">
+      <div class="aps-head"><span>UI_LOGGER (Cap 10% Under Contention)</span><span id="pUi">8%</span></div>
+      <div class="bar-bg"><div id="bUi" class="bar-fill" style="width:8%; background:var(--amber);"></div></div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Infusion Flow</div><div id="kFlow" class="val">45.0 mL/h</div></div>
+      <div class="kpi"><div class="lbl">Line Pressure</div><div id="kPres" class="val">27.2 kPa</div></div>
+      <div class="kpi"><div class="lbl">Robot Torque</div><div id="kTorq" class="val">4.40 Nm</div></div>
+      <div class="kpi"><div class="lbl">Loop Latency</div><div id="kLat" class="val">218 us</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('scope');
+const ctx = canvas.getContext('2d');
+const logBox = document.getElementById('eventLog');
+let t = 0;
+let uiFlood = false;
+let latchedFault = null;
+let pressure = 27.2;
+let rawFlow = 45.0;
+let rawTorque = 4.4;
+const ecgHist = new Array(220).fill(0);
+const flowHist = new Array(220).fill(45);
+const torqHist = new Array(220).fill(4.4);
+
+function addLog(msg) {
+  const row = document.createElement('div');
+  row.textContent = `[t=${t.toFixed(1)}s] ${msg}`;
+  logBox.prepend(row);
+  while (logBox.children.length > 24) logBox.removeChild(logBox.lastChild);
+}
+
+function toggleFlood() {
+  uiFlood = !uiFlood;
+  addLog(uiFlood ? 'APS CONTENTION: Rogue UI thread requested 92% CPU -> throttled to 10%, actuators safe.' : 'APS UI load normalized (8%).');
+}
+
+function injectFault(code) {
+  latchedFault = code;
+  if (code === 'OCCLUSION_LATCH') pressure = 128.4;
+  if (code === 'TORQUE_OVERLIMIT_LATCH') rawTorque = 14.8;
+  addLog(`SAFETY LATCH ENGAGED (< 1.0 ms): ${code} -> Infusion=0.0 mL/h, Surgical Torque=0.00 Nm`);
+}
+
+function clinicianReset() {
+  latchedFault = null;
+  pressure = 27.2;
+  rawFlow = 45.0;
+  rawTorque = 4.4;
+  addLog('CLINICIAN 2-KEY RESET VERIFIED: Sensors nominal -> Actuators re-armed.');
+}
+
+addLog('QNX 8.0 Neutrino Safety Core online (INFUSION=40%, SURGICAL=35%, VITALS=15%, UI=10%).');
+
+function tick() {
+  t += 0.03;
+  const beat = Math.sin(t * 7.2) * 0.25 + (Math.sin(t * 2.1) > 0.92 ? 1.15 : 0);
+  const safeFlow = latchedFault ? 0.0 : rawFlow + Math.sin(t * 1.4) * 0.4;
+  const safeTorq = latchedFault ? 0.0 : rawTorque + Math.cos(t * 2.0) * 0.25;
+  const latUs = latchedFault ? 285 : (uiFlood ? 245 : 214 + Math.round(Math.sin(t * 4) * 14));
+
+  ecgHist.push(beat); ecgHist.shift();
+  flowHist.push(safeFlow); flowHist.shift();
+  torqHist.push(safeTorq); torqHist.shift();
+
+  const pInf = uiFlood ? 38 : 34;
+  const pTor = uiFlood ? 32 : 28;
+  const pVit = uiFlood ? 14 : 12;
+  const pUi = uiFlood ? 10 : 8;
+  document.getElementById('pInf').textContent = pInf + '%';
+  document.getElementById('pTor').textContent = pTor + '%';
+  document.getElementById('pVit').textContent = pVit + '%';
+  document.getElementById('pUi').textContent = uiFlood ? '10% (THROTTLED)' : '8%';
+  document.getElementById('bInf').style.width = pInf + '%';
+  document.getElementById('bTor').style.width = pTor + '%';
+  document.getElementById('bVit').style.width = pVit + '%';
+  document.getElementById('bUi').style.width = pUi + '%';
+
+  document.getElementById('kFlow').textContent = safeFlow.toFixed(1) + ' mL/h';
+  document.getElementById('kPres').textContent = (latchedFault === 'OCCLUSION_LATCH' ? 128.4 : 27.2 + Math.sin(t) * 0.4).toFixed(1) + ' kPa';
+  document.getElementById('kTorq').textContent = safeTorq.toFixed(2) + ' Nm';
+  document.getElementById('kLat').textContent = latUs + ' us';
+
+  const badge = document.getElementById('statusBadge');
+  if (latchedFault) {
+    badge.className = 'badge fault';
+    badge.textContent = `LATCHED SAFE OFF · ${latchedFault}`;
+  } else if (uiFlood) {
+    badge.className = 'badge warn';
+    badge.textContent = 'APS ISOLATED · UI THROTTLED (10% CAP)';
+  } else {
+    badge.className = 'badge';
+    badge.textContent = 'STATUS: NOMINAL · ACTUATORS ARMED';
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#112536'; ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+  for (let y = 0; y < canvas.height; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+
+  const drawWave = (arr, color, yMid, scale) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.beginPath();
+    arr.forEach((v, i) => {
+      const x = (i / (arr.length - 1)) * canvas.width;
+      const y = yMid - v * scale;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  drawWave(ecgHist, '#38e59a', 68, 28);
+  drawWave(flowHist.map(v => v / 50 - 0.5), '#2de2e6', 165, 34);
+  drawWave(torqHist.map(v => v / 6 - 0.5), latchedFault ? '#ff4d6d' : '#f9b84a', 248, 30);
+
+  ctx.fillStyle = '#86a3ba'; ctx.font = '12px monospace';
+  ctx.fillText('ECG Vitals (VITALS_TELEMETRY 15%)', 12, 22);
+  ctx.fillText('Infusion Flow Safe Output (INFUSION_CRIT 40%)', 12, 118);
+  ctx.fillText('Surgical End-Effector Torque Clamp (SURGICAL_TORQUE 35%)', 12, 206);
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>
