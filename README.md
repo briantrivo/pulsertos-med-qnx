@@ -3,7 +3,7 @@
 Built for **QNX Global Hackathon** (`https://qnx.devpost.com/`, **$50,000 USD**, Category: **Robotics & Medical**, deadline `2026-12-15`).
 
 - **Live Playable RTOS Cockpit (GitHub Pages):** https://briantrivo.github.io/pulsertos-med-qnx/
-- **Public 1080p Demo Video (YouTube):** https://youtu.be/aSNfeAx9u6Y
+- **Public 1080p Demo Video (YouTube):** https://youtu.be/1ZwldXhER2M
 - **GitHub Repository:** https://github.com/briantrivo/pulsertos-med-qnx
 - **License:** MIT
 

@@ -5,7 +5,7 @@
 - **Project Name:** `PulseRTOS-Med`
 - **Elevator Pitch (<= 60 chars):** `QNX 8.0 RTOS ICU infusion & surgical robot safety supervisor`
 - **Live Interactive Demo (GitHub Pages):** https://briantrivo.github.io/pulsertos-med-qnx/
-- **Public Video Demo (YouTube):** https://youtu.be/aSNfeAx9u6Y
+- **Public Video Demo (YouTube v2 Live Screen-Recording):** https://youtu.be/1ZwldXhER2M
 - **GitHub Repository:** https://github.com/briantrivo/pulsertos-med-qnx
 - **Built With:** `qnx`, `c`, `rtos`, `python`, `html5`, `canvas`, `robotics`, `medical`
 - **Media:**
